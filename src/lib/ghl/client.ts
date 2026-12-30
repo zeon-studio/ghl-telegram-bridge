@@ -8,7 +8,6 @@
 
 import HighLevel from "@gohighlevel/api-client";
 import axios, { AxiosInstance } from "axios";
-import { getAuthorizationClientId, requestOAuthToken } from "./oauth-token";
 
 export const API_BASE = "https://services.leadconnectorhq.com";
 
@@ -83,11 +82,23 @@ const GHL_API_BASE = API_BASE;
 async function refreshAgencyAccessToken(
   session: AgencyTokenSession,
 ): Promise<AgencyTokenSession> {
-  const tokenResp = await requestOAuthToken(`${GHL_API_BASE}/oauth/token`, {
-    grant_type: "refresh_token",
-    refresh_token: session.refreshToken,
-    user_type: "Company",
-  });
+  if (!process.env.GHL_CLIENT_ID || !process.env.GHL_CLIENT_SECRET) {
+    throw new Error("Missing GHL credentials for agency token refresh");
+  }
+
+  const tokenResp = await axios.post(
+    `${GHL_API_BASE}/oauth/token`,
+    new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: session.refreshToken,
+      client_id: process.env.GHL_CLIENT_ID,
+      client_secret: process.env.GHL_CLIENT_SECRET,
+      user_type: "Company",
+    }),
+    {
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    },
+  );
 
   const data = tokenResp.data;
 
@@ -148,7 +159,7 @@ export const agencySessionStorage = {
       } catch (err) {
         console.error(
           `[AgencySession] Failed to refresh token for company ${companyId}:`,
-          err instanceof Error ? err.message : err, // the full error carries the client secret
+          err,
         );
         return undefined;
       }
@@ -184,11 +195,23 @@ export const agencySessionStorage = {
 async function refreshAccessToken(
   session: TokenSession,
 ): Promise<TokenSession> {
-  const tokenResp = await requestOAuthToken(`${GHL_API_BASE}/oauth/token`, {
-    grant_type: "refresh_token",
-    refresh_token: session.refreshToken,
-    ...(session.usesAgencyToken ? { user_type: "Company" } : {}),
-  });
+  if (!process.env.GHL_CLIENT_ID || !process.env.GHL_CLIENT_SECRET) {
+    throw new Error("Missing GHL credentials for token refresh");
+  }
+
+  const tokenResp = await axios.post(
+    `${GHL_API_BASE}/oauth/token`,
+    new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: session.refreshToken,
+      client_id: process.env.GHL_CLIENT_ID,
+      client_secret: process.env.GHL_CLIENT_SECRET,
+      ...(session.usesAgencyToken ? { user_type: "Company" } : {}),
+    }),
+    {
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    },
+  );
 
   const data = tokenResp.data;
 
@@ -322,7 +345,7 @@ export const sessionStorage = {
       } catch (err) {
         console.error(
           `[Session] Failed to refresh token for location ${locationId}:`,
-          err instanceof Error ? err.message : err, // the full error carries the client secret
+          err,
         );
         return undefined;
       }
@@ -380,7 +403,7 @@ export function buildAuthorizationUrl(state?: string): string {
   const redirectUri =
     process.env.GHL_REDIRECT_URI ??
     `${process.env.NEXT_PUBLIC_APP_URL}/api/auth/callback`;
-  const clientId = getAuthorizationClientId()!;
+  const clientId = process.env.GHL_CLIENT_ID!;
 
   // Do not trim this list by reading the code for call sites: only five of
   // these back a direct API call, but narrowing to those five broke the Inbox
@@ -429,11 +452,19 @@ export async function exchangeToken(code: string): Promise<TokenResponse> {
     process.env.GHL_REDIRECT_URI ??
     `${process.env.NEXT_PUBLIC_APP_URL}/api/auth/callback`;
 
-  const resp = await requestOAuthToken(`${API_BASE}/oauth/token`, {
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: redirectUri,
-  });
+  const resp = await axios.post(
+    `${API_BASE}/oauth/token`,
+    new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      client_id: process.env.GHL_CLIENT_ID!,
+      client_secret: process.env.GHL_CLIENT_SECRET!,
+    }),
+    {
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    },
+  );
 
   return resp.data;
 }
